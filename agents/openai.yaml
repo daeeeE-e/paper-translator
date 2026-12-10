@@ -1,0 +1,4 @@
+interface:
+  display_name: "论文 PDF 翻译"
+  short_description: "把英文论文译成中文，保留排版并交付左右双语对照和术语表"
+  default_prompt: "用 $paper-translator 把这篇英文论文翻译成中文，保留排版，检查图表，并生成 A3 双语对照和术语表。"

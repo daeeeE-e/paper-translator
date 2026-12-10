@@ -1,0 +1,4 @@
+# CPU runtime is installed by BabelDOC. Use Python 3.11 (64-bit) if possible.
+pdf2zh-next==2.9.0
+BabelDOC==0.6.2
+PyMuPDF==1.25.2
