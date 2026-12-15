@@ -91,6 +91,14 @@ export DEEPSEEK_API_KEY
 
 PDF 默认交付到原文旁的新文件夹，同名时建立新版本。临时稿默认放在原文旁的 `.paper-translator-work` 中。如果附件目录不可写，可以另选可写目录。翻译引擎可能在用户主目录的 `.cache/pdf2zh_next`、`.cache/babeldoc` 和 `.config/pdf2zh` 写入数据库和配置。不会把密钥写进分享包。
 
-**可选的高级设置。** 从任意目录都可以用 Python 调用该 Skill 的 `paper.py`。入口依次检查显式设置的 `PAPER_TRANSLATOR_PYTHON`、随 Skill 放置的 `.venv`、可选的本机配置、已激活的虚拟环境和命令行可用的 Python。命令为 `check`、`draft`、`finish`，各自的 `--help` 列出参数。`finish` 只有本地拼版步骤，需要 PyMuPDF 和已有中文稿、术语 CSV，不需要密钥或版面模型。
+**已有译稿也能单独校对。** 附上原文和中文稿，说「用 `$paper-translator` 检查图表有没有中英叠印、漏译或断开的图注」。只做离线校对和拼版需要 PyMuPDF，无需密钥、版面模型或联网。可以跳过准备模型和密钥的步骤。
+
+```text
+python -I -B -X utf8 paper.py audit "原文.pdf" "中文稿.pdf" --out "新的校对目录"
+```
+
+新目录内的 `audit.json` 和左右对照预览只用于校对，不随成品交付。检查不会改写输入。拼版默认复查高风险页面，疑似叠字或多处图内英文未换时会先暂停。识别结果需要逐图核对，见[图表检查与修复](references/figure-review.md)。
+
+**可选的高级设置。** 从任意目录都可以用 Python 调用该 Skill 的 `paper.py`。入口依次检查显式设置的 `PAPER_TRANSLATOR_PYTHON`、随 Skill 放置的 `.venv`、可选的本机配置、已激活的虚拟环境和命令行可用的 Python。命令为 `check`、`draft`、`audit`、`finish`，各自的 `--help` 列出参数。`finish` 还需要已有的术语 CSV。
 
 如需沿用自己的文献库，可在**整个 Skill 文件夹的上一级**另存 `.paper-translator.local.json`。可选字段为 `python`（解释器或虚拟环境）、`library_dir`（查找原文的目录）和 `work_root`（工作目录的上级），值可以是绝对路径，也可以相对于本机配置文件。库内原文的交付结果默认放在该库的上一级。一般使用不需要此文件，也不应把它发给别人。

@@ -4,16 +4,23 @@ import csv
 import json
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 import pymupdf as fitz
 
+# The launcher uses isolated Python (-I), which omits the script directory.
+if __package__:
+    from .audit import HAN, review, save_report
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from audit import HAN, review, save_report
+
 A4_WIDTH = 210 * 72 / 25.4
 A4_HEIGHT = 297 * 72 / 25.4
 LEFT = fitz.Rect(0, 0, A4_WIDTH, A4_HEIGHT)
 RIGHT = fitz.Rect(A4_WIDTH, 0, 2 * A4_WIDTH, A4_HEIGHT)
-HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
 def count_terms(path):
@@ -57,7 +64,7 @@ def impose(original, chinese, destination):
     return counts
 
 
-def verify(path, counts, previews):
+def verify(path, counts, previews, review_pages):
     with fitz.open(path) as doc:
         if len(doc) != len(counts):
             raise ValueError("双语版页数不符。")
@@ -67,7 +74,8 @@ def verify(path, counts, previews):
             right_text = sheet.get_text(clip=RIGHT)
             if counts[index][1] and not HAN.search(right_text):
                 raise ValueError(f"第 {index + 1} 页右侧未检出原译稿中的汉字。")
-            if previews and index in {0, len(doc) // 2, len(doc) - 1}:
+            if previews and (index in {0, len(doc) // 2, len(doc) - 1}
+                             or index + 1 in review_pages):
                 sheet.get_pixmap(dpi=110, alpha=False).save(previews / f"p{index + 1}.png")
 
 
@@ -78,7 +86,8 @@ def main():
     parser.add_argument("glossary", type=Path)
     parser.add_argument("--out", type=Path, required=True, help="新的交付目录")
     parser.add_argument("--name", help="文献简称，默认使用原文件名")
-    parser.add_argument("--previews", type=Path, help="另存首、中、末页预览的新工作目录")
+    parser.add_argument("--previews", type=Path, help="另存首、中、末页和图表页预览的新工作目录")
+    parser.add_argument("--reviewed-pages", help="已目视确认误报的拦截页，英文逗号分隔")
     args = parser.parse_args()
     name = args.name or args.source.stem
     if re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith((" ", ".")):
@@ -88,11 +97,18 @@ def main():
         parser.error("交付目录已存在，请使用新目录。")
     if args.source.samefile(args.chinese):
         parser.error("请分别指定原文和校对后的中文 PDF。")
+    acknowledged = set()
+    if args.reviewed_pages is not None:
+        if not re.fullmatch(r"[1-9][0-9]*(?:,[1-9][0-9]*)*", args.reviewed_pages):
+            parser.error("--reviewed-pages 只接受英文逗号分隔的正整数页码。")
+        acknowledged = set(map(int, args.reviewed_pages.split(",")))
     terms = count_terms(args.glossary)
     if args.previews:
-        if args.previews.resolve().is_relative_to(dest):
-            parser.error("预览请保存在交付目录之外。")
-        args.previews.mkdir(parents=True, exist_ok=False)
+        preview_root = args.previews.resolve()
+        if preview_root.is_relative_to(dest) or dest.is_relative_to(preview_root):
+            parser.error("预览和交付目录请分开保存，不要相互嵌套。")
+        if args.previews.exists():
+            parser.error("预览目录已存在，请使用新目录。")
 
     # Stage on the destination volume. Windows rename refuses an existing target.
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -103,14 +119,27 @@ def main():
         dual = stage / f"{name}_左右双语对照.pdf"
         shutil.copyfile(args.chinese, mono)
         shutil.copyfile(args.glossary, stage / f"{name}_术语表.csv")
+        report = review(args.source, mono)
+        blocked = set(report["blocked_pages"])
+        if acknowledged - blocked:
+            parser.error(f"复核页不在本次拦截列表内：{sorted(acknowledged - blocked)}。")
+        if blocked - acknowledged:
+            parser.error(f"疑似中英叠印或多个图内英文标签未替换，页码 {sorted(blocked - acknowledged)}。"
+                         "未生成交付件。请用 audit --out 查看原译对照，修复后再拼版。"
+                         "仅对已目视核实的误报使用 --reviewed-pages。")
         counts = impose(args.source, mono, dual)
-        verify(dual, counts, args.previews)
+        if args.previews:
+            args.previews.mkdir(parents=True, exist_ok=False)
+            save_report(report, args.previews)
+        verify(dual, counts, args.previews, set(report["review_pages"]))
         stage.rename(dest)
 
     print(json.dumps({
         "output": str(dest), "pages": len(counts), "terms": terms,
         "han_per_page_original_chinese": counts,
         "review_zero_han": [i for i, pair in enumerate(counts, 1) if not pair[1]],
+        "review_pages": report["review_pages"], "findings_by_type": report["findings_by_type"],
+        "reviewed_exceptions": sorted(acknowledged),
     }, ensure_ascii=False))
 
 

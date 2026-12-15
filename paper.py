@@ -21,7 +21,7 @@ import importlib.metadata as md, importlib.util as util, re, sys
 try:
     ver = re.match(r"(\d+)\.(\d+)\.(\d+)", md.version("PyMuPDF"))
     ok = bool(ver) and tuple(map(int, ver.groups())) >= (1, 25, 1) and util.find_spec("pymupdf") is not None
-    if sys.argv[1] != "finish":
+    if sys.argv[1] not in ("audit", "finish"):
         ok = (ok and (3, 10) <= sys.version_info[:2] <= (3, 13)
               and md.version("pdf2zh-next") == "2.9.0" and md.version("babeldoc") == "0.6.2"
               and util.find_spec("onnxruntime") is not None)
@@ -85,7 +85,7 @@ def find_python(command, settings):
             exe = usable_python(item, command)
             if exe:
                 return exe
-    requirement = "PyMuPDF" if command == "finish" else "pdf2zh-next 2.9.0、BabelDOC 0.6.2 和 CPU 运行环境"
+    requirement = "PyMuPDF" if command in {"audit", "finish"} else "pdf2zh-next 2.9.0、BabelDOC 0.6.2 和 CPU 运行环境"
     raise ValueError(f"没有找到包含 {requirement} 的 Python。请按 INSTALL.md 准备环境，本次没有安装或下载。")
 
 
@@ -129,6 +129,10 @@ def main():
     draft = sub.add_parser("draft", help="使用 DeepSeek 生成待校对译稿，会联网")
     draft.add_argument("source")
     draft.add_argument("--work", type=Path, help="尚未存在的工作目录")
+    audit = sub.add_parser("audit", help="离线比对原文与译稿的图表、重叠文字和图注")
+    audit.add_argument("source")
+    audit.add_argument("chinese", type=Path)
+    audit.add_argument("--out", type=Path, help="另建目录保存 audit.json 和逐页图表对照预览")
     finish = sub.add_parser("finish", help="离线从已校对中文 PDF 和术语 CSV 生成交付件")
     finish.add_argument("source")
     finish.add_argument("chinese", type=Path)
@@ -136,6 +140,7 @@ def main():
     finish.add_argument("--name")
     finish.add_argument("--out", type=Path, help="尚未存在的交付目录，默认在原文附近")
     finish.add_argument("--previews", type=Path, help="可选的新预览目录")
+    finish.add_argument("--reviewed-pages", help="仅列出已目视确认误报的拦截页，用英文逗号分隔")
     args = parser.parse_args()
     try:
         settings = local_settings()
@@ -143,13 +148,19 @@ def main():
         if source is not None and (not source.is_file() or source.suffix.lower() != ".pdf"):
             raise ValueError(f"没有找到可用的本地 PDF：{source}")
         exe = find_python(args.command, settings)
-        if args.command == "finish":
+        if args.command == "audit":
+            call = [ROOT / "scripts" / "audit.py", source, args.chinese]
+            if args.out:
+                call.extend(["--out", args.out])
+        elif args.command == "finish":
             name = safe_name(args.name if args.name is not None else source.stem)
             out = args.out or destination(source, name, settings)
             call = [ROOT / "scripts" / "finish.py", source, args.chinese, args.glossary,
                     "--name", name, "--out", out]
             if args.previews:
                 call.extend(["--previews", args.previews])
+            if args.reviewed_pages is not None:
+                call.extend(["--reviewed-pages", args.reviewed_pages])
         else:
             call = [ROOT / "scripts" / "translate.py"]
             if source:
