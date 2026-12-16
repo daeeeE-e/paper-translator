@@ -1,8 +1,8 @@
 # paper-translator
 
-在 Codex 里把英文论文 PDF 翻译成简体中文。版面识别在本机 CPU 上完成，DeepSeek 负责术语提取和文本翻译。每篇论文可交付一份保留排版的中文 PDF、一份左英文右中文的横向 A3 双语 PDF，以及一份中英术语表 CSV。
+在 Codex 里把英文论文 PDF 翻译成简体中文。默认使用 DeepSeek，也可以直接用当前 Codex 对话翻译。每篇论文可交付一份保留排版的中文 PDF、一份左英文右中文的横向 A3 双语 PDF，以及一份中英术语表 CSV。
 
-[下载便携包（约 25 KB）](https://github.com/daeeeE-e/paper-translator/raw/refs/heads/main/dist/paper-translator.zip) · [安装说明](INSTALL.md) · [SHA-256 校验值](dist/SHA256SUMS.txt)
+[下载便携包（约 52 KB）](https://github.com/daeeeE-e/paper-translator/raw/refs/heads/main/dist/paper-translator.zip) · [安装说明](INSTALL.md) · [SHA-256 校验值](dist/SHA256SUMS.txt)
 
 ## 安装
 
@@ -10,19 +10,33 @@
 
 > 请从 https://github.com/daeeeE-e/paper-translator 安装 paper-translator。仓库根目录就是 Skill 目录。安装后先做离线环境检查，缺少依赖或模型时告诉我需要下载什么、多大、保存在哪里，再等我确认。
 
-手动安装推荐解压便携包，直接把里面的 `paper-translator` 文件夹放入安装说明指定的 Skills 目录。升级前请保留自己的虚拟环境和本机配置。
+手动安装推荐解压便携包，直接把里面的 `paper-translator` 文件夹放入安装说明指定的 Skills 目录。升级时用包内同名文件更新原来的 Skill 目录，保留自己的 `.venv` 和本机配置，然后重新打开 Codex 聊天。
 
 也可以[下载源码 ZIP](https://github.com/daeeeE-e/paper-translator/archive/refs/heads/main.zip)。解压后，把包含 `SKILL.md` 的 `paper-translator-main` 文件夹改名为 `paper-translator`，再按安装说明放入 Codex 的 Skills 目录。
 
 ## 使用
 
-配置好自己的 `DEEPSEEK_API_KEY` 后，把英文论文 PDF 附到 Codex 聊天中，再发送下面这句话。
+把英文论文 PDF 附到 Codex 聊天里，按需选一种方式。
+
+**用当前 Codex 对话翻译**
+
+```text
+$paper-translator 用 Codex 翻译这篇论文，保留排版。
+```
+
+只需 Python 3.10 或更新版本和 PyMuPDF 1.25.1 或更新版本。翻译会使用 Codex 额度，无需另配 DeepSeek 或 OpenAI API 密钥。
+
+[Codex 模式](references/codex.md) 会合并重复文本，按页批量回填译文。正文清单准备好后就可以开始翻译，同时处理图表。如果本机已有 BabelDOC 版面模型和 Tesseract 英文语言数据，还可以辅助识别复杂版面和图中文字。缺少可选资源时仍可处理正文，图表需要对照原图复核。
+
+**用 DeepSeek 翻译（默认）**
 
 ```text
 $paper-translator 帮我把这篇英文论文翻译成中文。
 ```
 
-正式翻译会把待译文本发送给 DeepSeek，可能产生 API 费用。仓库和便携包均不包含 API 密钥、论文、运行环境或模型。
+按[安装说明](INSTALL.md)配置 pdf2zh_next、BabelDOC 和自己的 `DEEPSEEK_API_KEY`。本机 CPU 识别版面，待译文本会发送给 DeepSeek 提取术语并翻译，可能产生 API 费用。
+
+仓库和便携包均不包含 API 密钥、论文、运行环境或模型。
 
 ## 离线校对图表
 

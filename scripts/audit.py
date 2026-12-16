@@ -4,6 +4,8 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
+import struct
+import zlib
 
 import pymupdf as fitz
 
@@ -108,12 +110,15 @@ class Raster:
         self.bounds = fitz.IRect(0, 0, pix.width, pix.height)
         self.pixels = pix.samples.translate(DARK)
         self.zoom = zoom
+        self.matrix = fitz.Matrix(zoom, zoom)
 
     def region(self, box):
-        return (box * fitz.Matrix(self.zoom, self.zoom)).irect & self.bounds
+        return (box * self.matrix).irect & self.bounds
 
     def ink(self, box):
-        r = self.region(box)
+        return self.crop(self.region(box))
+
+    def crop(self,r):
         return b"".join(self.pixels[i*self.stride+r.x0:i*self.stride+r.x1]
                         for i in range(r.y0, r.y1))
 
@@ -124,9 +129,11 @@ def bitcount(v):
 
 def compare_ink(left, right, rect):
     """How much old ink is still present, and how much new ink was added?"""
-    a, b = left.ink(rect), right.ink(rect)
+    lbox = left.region(rect)
+    rbox = lbox if left.bounds == right.bounds and left.zoom == right.zoom else right.region(rect)
+    a, b = left.crop(lbox), right.crop(rbox)
     n = a.count(1)
-    if len(a) != len(b) or left.region(rect).width != right.region(rect).width:
+    if len(a) != len(b) or lbox.width != rbox.width:
         return 0, 0
     if n > len(a)*.65:
         inverse = bytes.maketrans(b"\x00\x01", b"\x01\x00")
@@ -232,6 +239,26 @@ def inspect_page(source, chinese):
         return {"captions": captions, "graphics": sorted(kinds), "findings": findings}
 
 
+def save_preview(pix, path):
+    """Lossless RGB preview. Avoid high compression on disposable review sheets."""
+    if pix.n != 3 or pix.alpha or pix.stride != pix.width*3:
+        pix.save(path)
+        return
+    def chunk(tag, payload):
+        return (struct.pack(">I",len(payload)) + tag + payload
+                + struct.pack(">I",zlib.crc32(payload,zlib.crc32(tag))))
+    header = struct.pack(">IIBBBBB",pix.width,pix.height,8,2,0,0,0)
+    dots = struct.pack(">IIB",round(pix.xres/.0254),round(pix.yres/.0254),1)
+    # Each PNG scanline begins with the filter type (zero = original bytes).
+    src = pix.samples_mv
+    raw = bytearray((pix.stride+1)*pix.height)
+    for y in range(pix.height):
+        start = y*pix.stride
+        raw[start+y+1:start+y+1+pix.stride] = src[start:start+pix.stride]
+    path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR", header)+chunk(b"pHYs", dots)
+                     +chunk(b"IDAT",zlib.compress(raw,1))+chunk(b"IEND",b""))
+
+
 def make_sheet(left, right, number, directory):
     """Render the full page pair even if the graphic is a scan or has no text."""
     with fitz.open() as pair:
@@ -242,8 +269,8 @@ def make_sheet(left, right, number, directory):
             if page.get_contents():
                 sheet.show_pdf_page(page.rect + (x, 0, x, 0), page.parent, page.number)
         zoom = min(2.2, 3200/max(w, h))
-        sheet.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False).save(
-            directory / f"p{number}.png")
+        save_preview(sheet.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False),
+                     directory / f"p{number}.png")
 
 
 def review(source, chinese, directory=None):

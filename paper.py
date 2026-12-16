@@ -21,7 +21,7 @@ import importlib.metadata as md, importlib.util as util, re, sys
 try:
     ver = re.match(r"(\d+)\.(\d+)\.(\d+)", md.version("PyMuPDF"))
     ok = bool(ver) and tuple(map(int, ver.groups())) >= (1, 25, 1) and util.find_spec("pymupdf") is not None
-    if sys.argv[1] not in ("audit", "finish"):
+    if sys.argv[1] not in ("audit", "finish", "codex"):
         ok = (ok and (3, 10) <= sys.version_info[:2] <= (3, 13)
               and md.version("pdf2zh-next") == "2.9.0" and md.version("babeldoc") == "0.6.2"
               and util.find_spec("onnxruntime") is not None)
@@ -85,7 +85,7 @@ def find_python(command, settings):
             exe = usable_python(item, command)
             if exe:
                 return exe
-    requirement = "PyMuPDF" if command in {"audit", "finish"} else "pdf2zh-next 2.9.0、BabelDOC 0.6.2 和 CPU 运行环境"
+    requirement = "PyMuPDF" if command in {"audit", "finish", "codex"} else "pdf2zh-next 2.9.0、BabelDOC 0.6.2 和 CPU 运行环境"
     raise ValueError(f"没有找到包含 {requirement} 的 Python。请按 INSTALL.md 准备环境，本次没有安装或下载。")
 
 
@@ -129,6 +129,16 @@ def main():
     draft = sub.add_parser("draft", help="使用 DeepSeek 生成待校对译稿，会联网")
     draft.add_argument("source")
     draft.add_argument("--work", type=Path, help="尚未存在的工作目录")
+    local = sub.add_parser("codex", help="由当前 Codex 对话翻译，脚本在本地提取或回填 PDF")
+    local.add_argument("source")
+    local.add_argument("--work", type=Path, required=True, help="提取时用新目录，回填时用同一目录")
+    local.add_argument("--render", type=Path, help="回填对话已翻译的文本，另存为新 PDF")
+    local.add_argument("--fonts", type=Path, help="可选的本地 SourceHan 字体目录")
+    local.add_argument("--layout", choices=("auto","babeldoc","basic"), default="auto",
+                       help="提取时按需识别、强制所有页使用 BabelDOC，或沿用基础方式")
+    local.add_argument("--ocr", choices=("auto","off"), default="auto",
+                       help="提取时仅使用已有的本地英文 OCR 识别图内文字，可关闭")
+    local.add_argument("--review", type=Path, help="与 --render 配合，一次生成译稿、校对清单和预览")
     audit = sub.add_parser("audit", help="离线比对原文与译稿的图表、重叠文字和图注")
     audit.add_argument("source")
     audit.add_argument("chinese", type=Path)
@@ -148,7 +158,19 @@ def main():
         if source is not None and (not source.is_file() or source.suffix.lower() != ".pdf"):
             raise ValueError(f"没有找到可用的本地 PDF：{source}")
         exe = find_python(args.command, settings)
-        if args.command == "audit":
+        if args.command == "codex":
+            call = [ROOT / "scripts" / "codex_mode.py", source, "--work", args.work]
+            if args.render:
+                call.extend(["--render", args.render])
+            if args.fonts:
+                call.extend(["--fonts", args.fonts])
+            if args.layout!="auto":
+                call.extend(["--layout",args.layout])
+            if args.ocr!="auto":
+                call.extend(["--ocr",args.ocr])
+            if args.review:
+                call.extend(["--review",args.review])
+        elif args.command == "audit":
             call = [ROOT / "scripts" / "audit.py", source, args.chinese]
             if args.out:
                 call.extend(["--out", args.out])

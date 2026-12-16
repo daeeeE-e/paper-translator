@@ -12,10 +12,10 @@ import pymupdf as fitz
 
 # The launcher uses isolated Python (-I), which omits the script directory.
 if __package__:
-    from .audit import HAN, review, save_report
+    from .audit import HAN, review, save_report, save_preview
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from audit import HAN, review, save_report
+    from audit import HAN, review, save_report, save_preview
 
 A4_WIDTH = 210 * 72 / 25.4
 A4_HEIGHT = 297 * 72 / 25.4
@@ -76,7 +76,7 @@ def verify(path, counts, previews, review_pages):
                 raise ValueError(f"第 {index + 1} 页右侧未检出原译稿中的汉字。")
             if previews and (index in {0, len(doc) // 2, len(doc) - 1}
                              or index + 1 in review_pages):
-                sheet.get_pixmap(dpi=110, alpha=False).save(previews / f"p{index + 1}.png")
+                save_preview(sheet.get_pixmap(dpi=110, alpha=False), previews / f"p{index + 1}.png")
 
 
 def main():
